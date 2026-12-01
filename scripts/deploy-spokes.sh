@@ -199,7 +199,12 @@ if ! oc auth can-i create clusterdeployments.hive.openshift.io --all-namespaces 
   log_fail "Current user '$(oc whoami)' lacks cluster-admin privileges."
   echo "       Spoke provisioning requires cluster-admin to create ClusterDeployments,"
   echo "       manage GCP credentials, and configure Hive resources."
-  echo "       Log in as an admin user: oc login -u admin"
+  echo ""
+  echo "       Options:"
+  echo "         1. Use the Showroom terminal — it has a pre-configured cluster-admin"
+  echo "            service account. No oc login needed."
+  echo "         2. Ask your facilitator for the admin kubeconfig or service account token."
+  echo "         Note: the admin password is randomized and not shown in the lab guide."
   exit 1
 fi
 log_ok "Cluster-admin privileges verified"
