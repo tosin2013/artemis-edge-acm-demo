@@ -68,8 +68,6 @@ AMQ_Fleet_Control_Blueprint.pdf
 # Cursor IDE
 .cursor/
 
-# Agent instructions (local governance, not committed)
-AGENTS.md
 
 # Repo Governor proposed files (local, not committed)
 .repo-governor.proposed.json
