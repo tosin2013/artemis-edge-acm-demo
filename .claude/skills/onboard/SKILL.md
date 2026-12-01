@@ -33,7 +33,7 @@ python3 --version             # expect: 3.9+
 python3 -c "import yaml" && echo "PyYAML OK"
 
 # 4. Dry-run validation only
-./scripts/bootstrap.sh --check-only 2>&1 | tail -10
+./bootstrap.sh --check-only 2>&1 | tail -10
 ```
 
 If `bootstrap.sh` itself is missing or broken, `onboard.yml` is the source
@@ -66,8 +66,20 @@ The `config.yml` output file is gitignored. Secrets never go in `config.yml`
 Installs prerequisites plus ShellCheck and yamllint; skips deploy.
 
 ```bash
-./scripts/bootstrap.sh --mode dev
+./bootstrap.sh --mode dev
 ```
+
+**RHEL 10 note:** `shellcheck` is not in the RHEL 10 dnf repos. If bootstrap fails
+with `[FAIL] Failed to install shellcheck`, install the upstream binary first:
+
+```bash
+curl -sL "https://github.com/koalaman/shellcheck/releases/download/stable/shellcheck-stable.linux.x86_64.tar.xz" \
+  -o /tmp/shellcheck.tar.xz && \
+  tar -xJf /tmp/shellcheck.tar.xz -C /tmp && \
+  sudo install /tmp/shellcheck-stable/shellcheck /usr/local/bin/shellcheck
+```
+
+Then re-run `./bootstrap.sh --mode dev`.
 
 After dev setup, the standard lint commands work:
 
@@ -84,9 +96,9 @@ Interactive: asks for GCP sandbox ID, mode (single-hub / multi-hub), account.
 After validation passes, dispatches the deploy command from `onboard.yml:504–506`.
 
 ```bash
-./scripts/bootstrap.sh --mode prod
+./bootstrap.sh --mode prod
 # or non-interactively (uses all defaults):
-./scripts/bootstrap.sh --mode prod --non-interactive
+./bootstrap.sh --mode prod --non-interactive
 ```
 
 Mode 1 deploy command (`onboard.yml:504`):
@@ -107,7 +119,7 @@ Validates prerequisites and GCP quota without installing or deploying.
 Run before every `agd provision` to confirm the environment is ready.
 
 ```bash
-./scripts/bootstrap.sh --check-only 2>&1 | tee /tmp/bootstrap-check.log
+./bootstrap.sh --check-only 2>&1 | tee /tmp/bootstrap-check.log
 # Expected output lines:
 #   Readiness: 13/13 required checks passed (N warning(s)). Ready to deploy!
 #   Quota: 8/8 checks passed. Sufficient capacity.
@@ -134,8 +146,8 @@ PR. No step lives only in someone's head or a script outside the manifest.
 
 When adding a new prerequisite or setup step:
 1. Add the entry to the correct section of `onboard.yml`
-2. Run `./scripts/bootstrap.sh --check-only` to verify the new check passes
-3. Run `./scripts/bootstrap.sh --mode dev` on a clean machine to confirm the
+2. Run `./bootstrap.sh --check-only` to verify the new check passes
+3. Run `./bootstrap.sh --mode dev` on a clean machine to confirm the
    install path works
 4. Update `CONTRIBUTING.md` if the dev workflow changes
 
@@ -151,7 +163,7 @@ Defined in `specs/001-mode2-gcp-deploy/tasks.md` Task 12.2. Required before
 marking spec 001 complete.
 
 1. Fresh clone (or clean checkout) on a disposable cluster
-2. `./scripts/bootstrap.sh` with defaults — reads `onboard.yml`
+2. `./bootstrap.sh` with defaults — reads `onboard.yml`
 3. Deploy; capture rung 3 and rung 5 evidence in
    `docs/evidence/001-mode2-gcp-deploy/repeat/run1/`
 4. Teardown (rung 6)

@@ -38,7 +38,7 @@ gcloud auth list --filter=status:ACTIVE --format='value(account)' | grep -q . \
   && echo "gcloud OK" || echo "NOT AUTHED"
 
 # 5. Run environment check (safe, read-only)
-./scripts/bootstrap.sh --check-only 2>&1 | tail -5
+./bootstrap.sh --check-only 2>&1 | tail -5
 ```
 
 If `bootstrap.sh --check-only` fails, read the FAIL lines; they cite `onboard.yml`
@@ -66,13 +66,24 @@ Defined in `specs/001-mode2-gcp-deploy/tasks.md` Task 0.1–0.3 and
 `specs/001-mode2-gcp-deploy/plan.md` §Pre-flight checks.
 
 ```bash
-# 1. Pull secret is populated (not a placeholder)   [Bug B1 — ROADMAP.md]
+# 1. Pull secret is populated and valid in BOTH secrets files  [Bugs B1, B5]
+# agd loads secrets.yml after secrets-<account>.yml; a bad value in secrets.yml
+# overrides the correct account file (Bug B5 — ROADMAP.md).
 python3 -c "
-import yaml, json
-s = yaml.safe_load(open('${HOME}/Development/agnosticd-v2-secrets/secrets-openenv-gcp.yml'))
-ps = json.loads(s['ocp4_pull_secret'])
-assert 'auths' in ps and len(ps['auths']) > 0
-print(f'PASS: {len(ps[\"auths\"])} registry entries')
+import yaml, json, sys
+for f in [
+    '${HOME}/Development/agnosticd-v2-secrets/secrets-openenv-gcp.yml',
+    '${HOME}/Development/agnosticd-v2-secrets/secrets.yml',
+]:
+    s = yaml.safe_load(open(f))
+    ps_raw = str(s.get('ocp4_pull_secret', ''))
+    try:
+        ps = json.loads(ps_raw)
+        assert 'auths' in ps and len(ps['auths']) > 0
+        print(f'PASS {f}: {len(ps[\"auths\"])} registry entries')
+    except Exception as e:
+        print(f'FAIL {f}: {e}')
+        sys.exit(1)
 "
 
 # 2. GCP key PEM integrity
@@ -83,7 +94,7 @@ python3 scripts/validate-gcp-key.py \
 gcloud auth list --filter=status:ACTIVE --format='value(account)' | grep -q .
 
 # 4. All bootstrap checks pass (prerequisite + quota)
-./scripts/bootstrap.sh --check-only
+./bootstrap.sh --check-only
 ```
 
 ---
@@ -92,7 +103,7 @@ gcloud auth list --filter=status:ACTIVE --format='value(account)' | grep -q .
 
 ```bash
 # Full interactive bootstrap + deploy
-./scripts/bootstrap.sh --mode prod
+./bootstrap.sh --mode prod
 
 # Or, if config.yml already exists:
 ./scripts/deploy.sh --guid <SANDBOX-5CHAR> --account openenv-gcp

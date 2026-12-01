@@ -62,17 +62,23 @@ echo "  Service account: ${CLIENT_EMAIL} (key project: ${KEY_PROJECT_ID})"
 BASE_DOMAIN="${GUID}.gcp.redhatworkshops.io"
 GCP_CREDS_FILE="/secrets/gcp-key-${GUID}.json"
 
-# Preserve pull secret from existing file if present
+# Preserve pull secret from existing file if present and valid JSON
 PULL_SECRET=""
 if [[ -f "$SECRETS_FILE" ]]; then
     PULL_SECRET=$(python3 -c "
-import yaml, sys
+import yaml, json, sys
 try:
     with open(sys.argv[1]) as f:
         data = yaml.safe_load(f)
-    ps = data.get('ocp4_pull_secret', '')
-    if ps and ps != '{\"auths\":{\"cloud.openshift.com\":{\"auth\":\"...\"}}}':
-        print(ps.strip())
+    ps = str(data.get('ocp4_pull_secret', '')).strip()
+    # Reject placeholder values (backslash-escaped or non-JSON)
+    if ps:
+        try:
+            parsed = json.loads(ps)
+            if 'auths' in parsed and len(parsed['auths']) > 0:
+                print(ps)
+        except (json.JSONDecodeError, TypeError):
+            pass  # invalid JSON — do not preserve
 except Exception:
     pass
 " "$SECRETS_FILE" 2>/dev/null || true)
@@ -141,7 +147,7 @@ service_account_email: "${CLIENT_EMAIL}"
 
 # OpenShift pull secret
 ocp4_pull_secret: >-
-  ${PULL_SECRET:-\{"auths":\{"cloud.openshift.com":\{"auth":"..."\}\}\}}
+  ${PULL_SECRET:-<ADD_PULL_SECRET_HERE>}
 
 # Note: GCP RHEL cloud images have repos pre-configured via RHUI.
 # Satellite settings are not needed for GCP deployments.
@@ -149,11 +155,12 @@ SECRETS
 
 echo "  Wrote ${SECRETS_FILE}"
 
-# Also update the base secrets.yml if it has a placeholder pull secret
+# Always sync pull secret to secrets.yml when we have a valid value.
+# agd loads secrets.yml after secrets-<account>.yml, so a stale value
+# in secrets.yml will override the account file (Bug B5).
 BASE_SECRETS_FILE="${SECRETS_DIR}/secrets.yml"
 if [[ -n "$PULL_SECRET" && -f "$BASE_SECRETS_FILE" ]]; then
-    if grep -q '<Add Your Pull Secret here>' "$BASE_SECRETS_FILE" 2>/dev/null; then
-        python3 -c "
+    python3 -c "
 import yaml, sys
 with open(sys.argv[1]) as f:
     data = yaml.safe_load(f)
@@ -161,6 +168,5 @@ data['ocp4_pull_secret'] = sys.argv[2]
 with open(sys.argv[1], 'w') as f:
     yaml.dump(data, f, default_flow_style=False, width=4096)
 " "$BASE_SECRETS_FILE" "$PULL_SECRET"
-        echo "  Updated ocp4_pull_secret in ${BASE_SECRETS_FILE} (was placeholder)"
-    fi
+    echo "  Synced ocp4_pull_secret to ${BASE_SECRETS_FILE}"
 fi

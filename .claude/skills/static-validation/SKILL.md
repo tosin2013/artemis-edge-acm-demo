@@ -8,7 +8,7 @@ description: >
   overlays), negative checks, shellcheck, yamllint, and Repo Governor
   acceptance-criteria authoring.
 compatibility: >
-  Requires helm 3, shellcheck, yamllint (dev mode: ./scripts/bootstrap.sh
+  Requires helm 3, shellcheck, yamllint (dev mode: ./bootstrap.sh
   --mode dev installs both). helm-validate.yaml CI workflow runs lint and
   template automatically on PRs touching chart files.
 metadata:
