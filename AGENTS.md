@@ -28,6 +28,9 @@ The authoritative governance document is `.specify/memory/constitution.md` (19 r
 
 ## Where to Start
 
+> **Setting up your AI assistant?** See [`docs/agent-harness-quickstart.md`](docs/agent-harness-quickstart.md)
+> for Claude Code, Cursor, Copilot, and Windsurf configuration.
+
 Before doing anything, run the read-only environment check:
 
 ```bash
