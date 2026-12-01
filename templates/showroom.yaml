@@ -16,16 +16,21 @@ metadata:
 data:
   user_data.yml: |
     {{- $apiUrl := .Values.global.clusterApiUrl | default (printf "https://api.%s:6443" (.Values.global.clusterDomain | replace "apps." "")) }}
-    {{- $guid := ((.Values.deployer).guid) | default "demo" }}
-    {{- $sandboxGuid := ((.Values.deployer).sandboxGuid) | default $guid }}
+    {{- $guid := .Values.showroom.guid | default (((.Values.deployer).guid) | default "demo") }}
+    {{- $sandboxGuid := .Values.showroom.sandboxGuid | default (((.Values.deployer).sandboxGuid) | default $guid) }}
+    {{- $user := .Values.showroom.user | default "user1" }}
+    {{- $password := .Values.showroom.password | default "" }}
+    {{- $adminPassword := .Values.showroom.adminPassword | default "" }}
     "openshift_cluster_ingress_domain": {{ .Values.global.clusterDomain | quote }}
     "openshift_api_url": {{ $apiUrl | quote }}
     "console_url": {{ printf "https://console-openshift-console.%s" .Values.global.clusterDomain | quote }}
     "guid": {{ $guid | quote }}
     "sandbox_guid": {{ $sandboxGuid | quote }}
-    "user": "admin"
-    "password": "admin"
-    "login_command": {{ printf "oc login --insecure-skip-tls-verify=false -u admin -p admin %s" $apiUrl | quote }}
+    "user": {{ $user | quote }}
+    "password": {{ $password | quote }}
+    "login_command": {{ printf "oc login --insecure-skip-tls-verify=false -u %s -p %s %s" $user $password $apiUrl | quote }}
+    "admin_password": {{ $adminPassword | quote }}
+    "admin_login_command": {{ printf "oc login --insecure-skip-tls-verify=false -u admin -p %s %s" $adminPassword $apiUrl | quote }}
     {{- if eq (default "" .Values.global.mode) "multi-hub" }}
     "mode_multi_hub": "true"
     "region": {{ .Values.global.region | default "" | quote }}

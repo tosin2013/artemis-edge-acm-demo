@@ -33,6 +33,8 @@ asciidoc:
     grafana_url: "https://grafana-open-cluster-management-observability.apps.hub.example.gcp.redhatworkshops.io"
     rhacm_console_url: "https://console-openshift-console.apps.hub.example.gcp.redhatworkshops.io/multicloud/home/overview"
     rhacm_governance_url: "https://console-openshift-console.apps.hub.example.gcp.redhatworkshops.io/multicloud/governance/policies"
+    admin_password: "(admin password — see your facilitator or deployment info)"
+    admin_login_command: "oc login --insecure-skip-tls-verify=false -u admin -p '(admin password)' https://api.hub.example.gcp.redhatworkshops.io:6443"
     producer_user: alice
     producer_password: bosco
     consumer_user: bob

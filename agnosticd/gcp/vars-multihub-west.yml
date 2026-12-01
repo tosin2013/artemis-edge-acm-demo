@@ -218,6 +218,11 @@ ocp4_workload_field_content_helm_values:
     clusters: []
   showroom:
     enabled: true
+    user: "{{ openshift_cluster_user_base | default('user') }}1"
+    password: "{{ (openshift_user_passwords | default({})).user1 | default('') }}"
+    adminPassword: "{{ openshift_cluster_admin_password | default('') }}"
+    guid: "{{ guid }}"
+    sandboxGuid: "{{ guid | regex_replace('^.*-', '') }}"
     terminalRbac:
       - namespace: showroom
         serviceAccount: showroom

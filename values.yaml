@@ -82,6 +82,13 @@ showroom:
   contentRepoRef: "main"
   terminalImage: "quay.io/rhpds/openshift-showroom-terminal-ocp:latest"
   terminalRbac: []
+  # Student OCP credentials — set by AgnosticD via ocp4_workload_field_content_helm_values.
+  # Defaults here are placeholders; live deployments override via ArgoCD app values.
+  user: "user1"
+  password: ""
+  adminPassword: ""
+  guid: ""
+  sandboxGuid: ""
 
 workshop:
   users:

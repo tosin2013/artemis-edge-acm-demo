@@ -76,7 +76,12 @@ The script extracts credentials from the ACM secret you just created and automat
 
 [IMPORTANT]
 ====
-The provisioning script requires **cluster-admin** access. Verify before running:
+The provisioning script requires **cluster-admin** access.
+
+The Showroom terminal is pre-configured with a cluster-admin service account token.
+*Do not run `oc login` before this step* — doing so switches you to your student identity (`{user}`) which does not have cluster-admin privileges.
+
+Verify the terminal already has cluster-admin:
 
 [source,bash,role=execute]
 ----
@@ -84,7 +89,14 @@ oc whoami
 oc auth can-i create clusterdeployments.hive.openshift.io --all-namespaces
 ----
 
-You should see your user or service account name, and `yes` for the permission check. If not, ask your administrator to grant you `cluster-admin`.
+You should see a service account name and `yes`. If the check returns `no`, you have already run `oc login`. Switch to admin:
+
+[source,bash]
+----
+{admin_login_command}
+----
+
+Then re-run the verification above before proceeding.
 ====
 
 ifndef::mode_multi_hub[]
