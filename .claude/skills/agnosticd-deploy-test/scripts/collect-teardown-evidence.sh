@@ -1,0 +1,1 @@
+../../../../scripts/collect-teardown-evidence.sh

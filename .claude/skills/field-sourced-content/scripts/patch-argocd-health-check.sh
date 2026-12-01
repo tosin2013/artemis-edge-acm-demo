@@ -1,0 +1,1 @@
+../../../../scripts/patch-argocd-health-check.sh

@@ -1,0 +1,1 @@
+../../../../scripts/import-managed-hubs.sh

@@ -1,0 +1,1 @@
+../../../../scripts/patch-agnosticd-pre-infra.sh

@@ -1,0 +1,1 @@
+../../../../scripts/validate-gcp-key.py
