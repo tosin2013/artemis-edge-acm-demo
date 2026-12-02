@@ -1,0 +1,36 @@
+{{- if .Values.consoleBanner.enabled }}
+{{- $text := "" }}
+{{- $bg := "#003366" }}
+{{- if .Values.globalHub.enabled }}
+  {{- $text = printf "Artemis Edge ACM Demo | Global Hub (Tier 0) | %s" .Values.global.clusterDomain }}
+{{- else if eq (default "" .Values.global.region) "east" }}
+  {{- $text = printf "Artemis Edge ACM Demo | East Regional Hub (Tier 1) | %s" .Values.global.clusterDomain }}
+  {{- $bg = "#1a6e1a" }}
+{{- else if eq (default "" .Values.global.region) "central" }}
+  {{- $text = printf "Artemis Edge ACM Demo | Central Regional Hub (Tier 1) | %s" .Values.global.clusterDomain }}
+  {{- $bg = "#8B4000" }}
+{{- else if eq (default "" .Values.global.region) "west" }}
+  {{- $text = printf "Artemis Edge ACM Demo | West Regional Hub (Tier 1) | %s" .Values.global.clusterDomain }}
+  {{- $bg = "#4B0082" }}
+{{- else }}
+  {{- $text = printf "Artemis Edge ACM Demo | Hub Cluster | %s" .Values.global.clusterDomain }}
+{{- end }}
+apiVersion: console.openshift.io/v1
+kind: ConsoleNotification
+metadata:
+  name: artemis-cluster-banner
+  labels:
+    {{- include "artemis-edge.labels" . | nindent 4 }}
+spec:
+  text: {{ .Values.consoleBanner.text | default $text | quote }}
+  location: BannerTop
+  color: {{ .Values.consoleBanner.color | default "#ffffff" | quote }}
+  backgroundColor: {{ .Values.consoleBanner.backgroundColor | default $bg | quote }}
+  {{- with .Values.consoleBanner.link }}
+  {{- if and .href .text }}
+  link:
+    href: {{ .href | quote }}
+    text: {{ .text | quote }}
+  {{- end }}
+  {{- end }}
+{{- end }}

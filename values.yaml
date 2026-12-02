@@ -76,6 +76,17 @@ fleetThanosQuery:
   enabled: false
   regionalStores: []
 
+consoleBanner:
+  enabled: true
+  # Text, color, and backgroundColor are derived automatically from
+  # global.mode / global.region / globalHub.enabled — override here if needed.
+  text: ""
+  color: ""
+  backgroundColor: ""
+  link:
+    href: ""
+    text: ""
+
 showroom:
   enabled: true
   contentRepoUrl: ""
