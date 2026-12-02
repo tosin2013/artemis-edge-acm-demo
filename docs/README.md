@@ -17,13 +17,19 @@ For the hands-on lab guide, use Showroom on the hub cluster or see the
 | [Platform Engineer Guide](platform-guide.md) | Platform engineers | Deploy, configure, operate, and troubleshoot the demo environment. |
 | [Developer Guide](developer-guide.md) | Developers | Modify the Helm chart, add regions, change broker configs, build Java clients. |
 | [GCP Deployment Guide](gcp-deployment.md) | Platform engineers | Step-by-step GCP deployment with AgnosticD v2, secrets setup, and troubleshooting. |
+| [Mode 2 Quickstart](mode2-quickstart.md) | Platform engineers | Condensed Mode 2 deploy checklist — pre-flight through post-provision finalization. |
+| [Agent Harness Quickstart](agent-harness-quickstart.md) | Contributors | Configure Claude Code, Cursor, Copilot, and Windsurf for this repo. |
+| [Add a Spoke Site](add-a-spoke.md) | Operators / new users | Full walkthrough for adding an SNO edge cluster to a regional hub — three-layer model, full file paths, naming coupling, and what not to do. |
 
 ## Architecture
 
 | Document | Description |
 |----------|-------------|
 | [Architecture](architecture.md) | Mode 2 tier model, ACM vs AMQ hub terminology, GitOps model, metrics strategy, messaging overlay (address classes 5603-5607). |
+| [AMQ Broker Architecture](amq-architecture.md) | Broker topology, address scheme (messages.{REGION}.{PORT}), federation vs bridge config, TLS/AMQPS wiring, JAAS+Keycloak auth, GitOps delivery path, ACM policy delivery to SNOs, observability, and Module 6 network partition. Includes Mermaid diagrams. |
+| [AMQ Bridge Version Compatibility](amq-bridge-version-compatibility.md) | Breaking changes in AMQ Broker 7.12 → 7.14 bridge/federation brokerProperties; incident record and fix applied. |
 | [Mode 2 AgnosticD Audit](mode2-agnosticd-audit.md) | Static audit of the Mode 2 AgnosticD config refactor. |
+| [Azure Status](azure-status.md) | Current status of the Azure overlay — what is implemented vs deferred. |
 
 ## Diagrams
 

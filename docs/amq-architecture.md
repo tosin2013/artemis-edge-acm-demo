@@ -23,34 +23,34 @@ This document describes the AMQ Broker topology, message address scheme, securit
 
 ```mermaid
 graph TD
-    subgraph "Global Hub (Tier 0) — no AMQ"
-        GH[RHACM Global Hub\nMulticlusterGlobalHub]
-        FG[fleet-gitops\nArgoCD Application]
+    subgraph T0["Tier 0 — Global Hub (no AMQ broker)"]
+        GH["RHACM Global Hub\nMulticlusterGlobalHub"]
+        FG["fleet-gitops\nArgoCD Application"]
         GH --> FG
     end
 
-    subgraph "East Regional Hub (Tier 1) — apps.hub-east.pjdml.gcp.redhatworkshops.io"
-        ARGO_E[ArgoCD\nfield-content]
-        HUB_E[hub-01-broker\nActiveMQArtemis]
-        KC_E[Keycloak\nOIDC IdP]
-        ACM_E[RHACM\nManagedClusterHub]
-        ARGO_E -->|Helm chart| HUB_E
-        ARGO_E -->|Helm chart| KC_E
-        ACM_E -->|ConfigurationPolicy| SNO1
-        ACM_E -->|ConfigurationPolicy| SNO2
+    subgraph T1["Tier 1 — East Regional Hub\napps.hub-east.pjdml.gcp.redhatworkshops.io"]
+        ARGO_E["ArgoCD\nfield-content"]
+        HUB_E["hub-01-broker\nActiveMQArtemis"]
+        KC_E["Keycloak\nOIDC IdP"]
+        ACM_E["RHACM Hub"]
+        ARGO_E -->|"Helm chart"| HUB_E
+        ARGO_E -->|"Helm chart"| KC_E
     end
 
-    subgraph "SNO: sno-edge-01 (Region: NY)"
-        SNO1[spoke-01-broker\nActiveMQArtemis]
+    subgraph T2A["Tier 2 — sno-edge-01\nRegion: NY"]
+        SNO1["spoke-01-broker\nActiveMQArtemis"]
     end
 
-    subgraph "SNO: sno-edge-02 (Region: NJ)"
-        SNO2[spoke-02-broker\nActiveMQArtemis]
+    subgraph T2B["Tier 2 — sno-edge-02\nRegion: NJ"]
+        SNO2["spoke-02-broker\nActiveMQArtemis"]
     end
 
-    FG -->|ApplicationSet fan-out| ARGO_E
-    SNO1 -->|AMQPS :443 outbound| HUB_E
-    SNO2 -->|AMQPS :443 outbound| HUB_E
+    FG -->|"ApplicationSet\nfan-out"| ARGO_E
+    ACM_E -->|"ConfigurationPolicy"| SNO1
+    ACM_E -->|"ConfigurationPolicy"| SNO2
+    SNO1 -->|"AMQPS :443\noutbound"| HUB_E
+    SNO2 -->|"AMQPS :443\noutbound"| HUB_E
 ```
 
 **Key design decisions:**
