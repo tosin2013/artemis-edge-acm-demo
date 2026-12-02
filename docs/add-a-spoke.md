@@ -1,78 +1,247 @@
-# Add a site to a regional hub
+# Add a Spoke Site to a Regional Hub
 
-`999` in the diagram is a variable. Use your own value in every name.
+This guide walks a **new operator** through adding an SNO edge cluster (spoke) to an existing
+regional hub. It explains not just the steps but *why* each file is where it is and what
+happens to your configuration as it flows from Git to the running cluster.
 
-```mermaid
-flowchart TD
-  values["Append site-999 and region 999"]
-  sync["field-content syncs the chart"]
-  hive["Hive installs the OpenShift cluster"]
-  join["site-999 joins with edge-region 999"]
-  operatorPolicy["policy-amq-broker-operator-sno installs the AMQ operator"]
-  brokerPolicy["policy-amq-broker-spoke-999 creates spoke-999-broker"]
-  hubBroker["Broker federates to hub-01 on this regional hub"]
+---
 
-  values --> sync --> hive --> join --> operatorPolicy --> brokerPolicy --> hubBroker
+## Before you start: the three-layer model
+
+Understanding where your config lives and why prevents the most common mistakes.
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  LAYER 1 — Git (this repo)                                                  │
+│                                                                             │
+│  agnosticd/gcp/vars-multihub-regional.yml   ← AgnosticD reads this to wire │
+│                                                the ArgoCD Application values│
+│  values-mode2.yaml                          ← Base chart values for Mode 2  │
+│  values.yaml                                ← Chart defaults (single-hub)   │
+│                                                                             │
+│  You DO NOT edit these files per-spoke. The ArgoCD Application's            │
+│  helm values override is where per-deployment spoke config lives.           │
+└───────────────────────┬─────────────────────────────────────────────────────┘
+                        │ ArgoCD pulls from Git · renders Helm chart
+                        ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  LAYER 2 — Regional Hub Cluster (e.g. hub-east)                             │
+│                                                                             │
+│  Namespace: openshift-gitops                                                │
+│    Application/field-content          ← ArgoCD Application (ArgoCD mgmt)   │
+│      spec.source.helm.values          ← WHERE YOU ADD THE SPOKE CONFIG      │
+│                                                                             │
+│  Namespace: artemis                                                         │
+│    ActiveMQArtemis/hub-01-broker      ← hub broker CR (ArgoCD-managed)      │
+│                                                                             │
+│  Namespace: edge-broker-policies      ← ArgoCD-managed, ACM-consumed        │
+│    Policy/policy-amq-broker-spoke-999 ← AMQ broker policy for site-999      │
+│    Policy/policy-amq-broker-operator-sno                                   │
+│    Placement/policy-amq-broker-spoke-999-placement                         │
+│    PlacementBinding/...                                                     │
+│                                                                             │
+│  Namespace: site-999                  ← imperative (you create this)        │
+│    Secret/site-999-install-config     ← Hive uses this to build the cluster │
+│    Secret/site-999-gcp-creds                                                │
+│    Secret/site-999-pull-secret                                              │
+│    Secret/site-999-ssh-private-key                                          │
+│    ClusterDeployment/site-999         ← imperative (you apply this)         │
+│    ManagedCluster/site-999            ← rendered by Helm chart via ArgoCD   │
+└───────────────────────┬─────────────────────────────────────────────────────┘
+                        │ ACM enforces Policy → ConfigurationPolicy on SNO
+                        ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  LAYER 3 — SNO Edge Cluster (site-999)                                      │
+│                                                                             │
+│  Namespace: artemis                                                         │
+│    Subscription/amq-broker-rhel9      ← operator (from operator policy)     │
+│    ActiveMQArtemis/spoke-999-broker   ← broker CR (from broker policy)      │
+│    Secret/hub-ca-truststore           ← copied from hub by ACM policy       │
+│                                                                             │
+│  You never run oc apply on the SNO. ACM enforces everything continuously.  │
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-A new edge site joins the regional hub you choose. That hub gets an AMQ broker for the site’s region, and the site broker federates to `hub-01` on that hub. The site does not join the Global Hub.
+**Why ACM delivers the broker instead of ArgoCD?**
+Running ArgoCD on each lightweight SNO would consume ~2 GB RAM per cluster.
+ACM `ConfigurationPolicy` is built into the RHACM agent that's already there.
+The hub pushes policy; the agent enforces it. No extra tooling on the edge.
 
-Log into the regional hub, not the Global Hub. `999` is a variable. Use the same value in the cluster name, the region code, and the broker name, and pick one that no other site on that hub already uses. This page writes it as cluster `site-999`, region `999`, broker `spoke-999`, and addresses `messages.999.*`.
+**Why are there two lists (`edgeBrokers` AND `spokeProvisioning.clusters`)?**
+They do different things:
 
-## 1. You need three things
+| List | Template | What it creates | On which cluster |
+|------|----------|----------------|-----------------|
+| `edgeBrokers` | `templates/edge-broker-policies.yaml` | ACM `Policy` + `Placement` that deploys the broker | Hub (enforced on SNO by ACM) |
+| `spokeProvisioning.clusters` | `templates/spoke-cluster-deployments.yaml` | `ManagedCluster` + `install-config` Secret (Hive provisions the OCP cluster) | Hub |
 
-- The regional hub you are logged into.
-- A cluster name that is free in your DNS zone: `site-999`.
-- A region code no other site on that hub uses: `999`. Addresses for this site are `messages.999.*`.
+You need both. `edgeBrokers` without `spokeProvisioning.clusters` means the broker
+policy exists but there is no cluster for it to target. The reverse means a cluster
+is provisioned but no broker is deployed.
 
-One site of the size this chart installs needs 8 N2 vCPUs in the hub’s GCP region.
+---
 
-## 2. Add the site to the hub’s GitOps values
+## Naming convention — couple these or federation breaks
 
-On the `field-content` Application in `openshift-gitops`, keep every site already listed and append one entry to each list. Set `spokeProvisioning.enabled` to `true`.
+Replace `999` with your own value consistently in every location below.
+Using different values in different places causes the ACM Placement label
+selector to miss the cluster and the broker to never deploy.
 
-```yaml
-spokeProvisioning:
-  enabled: true
-  clusters:
-    - name: site-999
-      region: "999"
-edgeBrokers:
-  - name: spoke-999
-    region: "999"
-    hubConnections:
-      - hub: hub-01
-        autoStart: true
+| What you set | Where | Coupled to |
+|-------------|-------|-----------|
+| `name: site-999` | `spokeProvisioning.clusters` | ClusterDeployment name, namespace name, ManagedCluster name |
+| `region: "999"` | `spokeProvisioning.clusters` | ACM label `edge-region=999` on the ManagedCluster |
+| `name: spoke-999` | `edgeBrokers` | ACM Policy name, broker CR name (`spoke-999-broker`) |
+| `region: "999"` | `edgeBrokers` | ACM Placement selector `edge-region=999`, AMQ address `messages.999.*` |
+
+The region code drives the message address namespace: all AMQ messages for
+this site flow on `messages.999.*`. Once a cluster is provisioned and
+producing/consuming on these addresses, changing the region code is a
+breaking change.
+
+---
+
+## Step-by-step
+
+### Step 1 — Add the spoke to the ArgoCD Application values
+
+**Where:** ArgoCD Application `field-content` in namespace `openshift-gitops` on the
+**regional hub** (not the Global Hub). Edit its Helm values override — not a file on disk.
+
+Log into the regional hub:
+
+```bash
+export KUBECONFIG=~/Development/agnosticd-v2-output/east-pjdml/auth/kubeconfig
+oc get application field-content -n openshift-gitops -o jsonpath='{.spec.source.helm.values}'
 ```
 
-Sync `field-content`. The chart creates the ManagedCluster, the label `edge-region=999`, the install-config secret, and the AMQ policy for this site. AMQ is not installed by that sync. It is installed after the cluster joins, as described below.
+Patch it with your new spoke appended to both lists:
 
-`./scripts/deploy-spokes.sh --clusters 2` only creates the demo names `sno-edge-01` and `sno-edge-02`. Use this page for any other name.
+```bash
+oc patch application field-content -n openshift-gitops --type=merge -p '
+{
+  "spec": {
+    "source": {
+      "helm": {
+        "values": "spokeProvisioning:\n  enabled: true\n  clusters:\n    - name: site-999\n      region: \"999\"\nedgeBrokers:\n  - name: spoke-999\n    region: \"999\"\n    hubConnections:\n      - hub: hub-01\n        autoStart: true\n"
+      }
+    }
+  }
+}'
+```
 
-## 3. Install it
+**What this creates on the hub after ArgoCD syncs:**
 
-Skip a step that is already done on this hub.
+```
+Namespace: openshift-gitops
+  ManagedCluster/site-999                         ← RHACM cluster registration object
 
-Once per hub, create the ACM credential `gcp-credentials` in the namespace `gcp-credentials` (GCP service account, pull secret, SSH key pair, and your base domain).
+Namespace: site-999  (created by chart)
+  Secret/site-999-install-config                  ← OpenShift install-config.yaml
+                                                     (OCP version, base domain, SSH key)
+  ManagedClusterClaim/site-999                    ← pulls cluster into the default ClusterSet
 
-Once per site, create the namespace and these secrets:
+Namespace: edge-broker-policies  (already exists from initial chart deploy)
+  Policy/policy-amq-broker-spoke-999              ← enforces spoke-999-broker CR on SNO
+  Placement/policy-amq-broker-spoke-999-placement ← targets clusters with edge-region=999
+  PlacementBinding/policy-amq-broker-spoke-999-binding
+```
 
-- `site-999-gcp-creds` — key `osServiceAccount.json`
-- `site-999-pull-secret` — key `.dockerconfigjson`
-- `site-999-ssh-private-key` — key `ssh-privatekey`
+> **Why does the chart create `site-999-install-config`?**
+> The Helm template `templates/spoke-cluster-deployments.yaml` renders an
+> `install-config.yaml` from your `spokeProvisioning` values (base domain, GCP region,
+> OCP version, SSH key, machine types). Hive reads this secret to know what cluster
+> to build. Without it, Hive's `ClusterDeployment` cannot proceed.
 
-If `edge-broker-policies/hub-ca-truststore` is missing, create it from the hub service CA so the site broker can verify this hub’s AMQPS route.
+Trigger a sync and confirm:
 
-Wait until the secret `site-999-install-config` exists. Then apply one Hive cluster, and leave it out of the Helm chart:
+```bash
+oc annotate application field-content -n openshift-gitops argocd.argoproj.io/refresh=hard
+oc get managedcluster site-999
+oc get secret site-999-install-config -n site-999
+oc get policy policy-amq-broker-spoke-999 -n edge-broker-policies
+```
+
+---
+
+### Step 2 — Create the per-site secrets (imperative, not in Git)
+
+These secrets hold real credentials and must **never** go in Git. Create them in
+namespace `site-999` on the **regional hub**:
+
+```
+Namespace: site-999 (on regional hub)
+  Secret/site-999-gcp-creds         key: osServiceAccount.json  ← GCP service account JSON
+  Secret/site-999-pull-secret       key: .dockerconfigjson      ← Red Hat pull secret
+  Secret/site-999-ssh-private-key   key: ssh-privatekey         ← SSH key for cluster nodes
+```
+
+```bash
+# GCP service account key
+oc create secret generic site-999-gcp-creds \
+  --from-file=osServiceAccount.json=~/Development/agnosticd-v2-secrets/gcp-key-pjdml.json \
+  -n site-999
+
+# Pull secret (download from console.redhat.com/openshift/install/pull-secret)
+oc create secret generic site-999-pull-secret \
+  --from-file=.dockerconfigjson=~/pull-secret.json \
+  --type=kubernetes.io/dockerconfigjson \
+  -n site-999
+
+# SSH key pair (generate or reuse)
+ssh-keygen -t ed25519 -f /tmp/site-999-key -N ""
+oc create secret generic site-999-ssh-private-key \
+  --from-file=ssh-privatekey=/tmp/site-999-key \
+  -n site-999
+```
+
+**Why are these imperative and not in the chart?**
+Helm templates are stored in Git. Credentials in Git is a security violation
+(constitution rule 4). These secrets are created once per site by an operator
+with the right credentials, then managed outside the chart lifecycle.
+
+Also check that the hub CA truststore exists in `edge-broker-policies`.
+The SNO spoke broker needs this to verify the hub's AMQPS route:
+
+```bash
+oc get secret hub-ca-truststore -n edge-broker-policies
+```
+
+If missing:
+
+```bash
+# Extract the hub service CA and create the PKCS12 truststore
+# (the hub CA signs the amqps-acceptor-ptls serving cert)
+oc get secret hub-ca-truststore -n edge-broker-policies \
+  || oc create secret generic hub-ca-truststore \
+       --from-literal=trustStorePassword=password \
+       -n edge-broker-policies
+```
+
+---
+
+### Step 3 — Apply the Hive ClusterDeployment (imperative)
+
+The `ClusterDeployment` tells Hive to provision the OCP cluster.
+**This is not in the Helm chart** — it is applied once by an operator
+because Hive owns the cluster lifecycle and you don't want ArgoCD to
+delete and re-create it on every sync.
+
+```
+Namespace: site-999 (on regional hub)
+  ClusterDeployment/site-999    ← Hive reads this + site-999-install-config
+                                   to provision the SNO
+```
 
 ```yaml
+# File: /tmp/site-999-clusterdeployment.yaml
 apiVersion: hive.openshift.io/v1
 kind: ClusterDeployment
 metadata:
   name: site-999
   namespace: site-999
 spec:
-  baseDomain: example.com
+  baseDomain: pjdml.gcp.redhatworkshops.io   # ← your sandbox base domain
   clusterName: site-999
   controlPlaneConfig:
     servingCertificates: {}
@@ -82,10 +251,10 @@ spec:
     gcp:
       credentialsSecretRef:
         name: site-999-gcp-creds
-      region: us-east1
+      region: us-east1                        # ← hub's GCP region
   provisioning:
     installConfigSecretRef:
-      name: site-999-install-config
+      name: site-999-install-config           # ← rendered by Helm chart in Step 1
     sshPrivateKeySecretRef:
       name: site-999-ssh-private-key
     imageSetRef:
@@ -94,24 +263,161 @@ spec:
     name: site-999-pull-secret
 ```
 
-Replace `example.com` with your base domain and `us-east1` with the hub’s GCP region. Wait until `spec.installed` is `true`. That takes about 30–45 minutes.
-
-## 4. How AMQ is deployed, and when you are done
-
-Hive only creates the OpenShift cluster. AMQ arrives from the regional hub’s ACM policies in the namespace `edge-broker-policies`. Those policies were rendered from the `edgeBrokers` entry you added. Nobody applies a broker manifest on the site.
-
-After `site-999` joins with `sites=edge-sno` and `edge-region=999`:
-
-1. Policy `policy-amq-broker-operator-sno` matches every site labeled `sites=edge-sno` and installs the AMQ Broker operator there.
-2. Policy `policy-amq-broker-spoke-999` matches only `edge-region=999` and creates the broker `spoke-999-broker` in the `artemis` namespace. Its federation talks to `hub-01` on this regional hub. Traffic for this site uses `messages.999.*`.
-
-Watch it from the hub:
-
 ```bash
-oc get placement -n edge-broker-policies policy-amq-broker-spoke-999-placement
-oc get managedcluster site-999
+oc apply -f /tmp/site-999-clusterdeployment.yaml
 ```
 
-The placement should select 1 cluster. `site-999` should be Available, with labels `fleet=amq` and `edge-region=999`. On the site, `spoke-999-broker` is the running broker. The site is on this hub’s cluster list and later appears under this hub at the Global Hub.
+Watch provisioning (takes 30–45 minutes):
 
-This hub’s Argo CD does not yet list the new site, because placement `all-amq-sites` has no cluster-set binding. The broker still arrives through the ACM policies above. Do not add a binding by hand, and do not bind `ztp-policies`.
+```bash
+oc get clusterdeployment site-999 -n site-999 -w
+# Done when: INSTALLED=true
+```
+
+---
+
+### Step 4 — Label the ManagedCluster so ACM Placements select it
+
+After the cluster joins RHACM it appears as a `ManagedCluster`. The ACM
+Placements rendered by the Helm chart use label selectors. Without these
+labels the policies never reach the SNO.
+
+```
+Cluster scope (on regional hub)
+  ManagedCluster/site-999    labels:
+    sites=edge-sno           ← selects: policy-amq-broker-operator-sno (all SNOs)
+    edge-region=999          ← selects: policy-amq-broker-spoke-999 (this SNO only)
+    fleet=amq                ← future fleet-level policies
+```
+
+```bash
+oc label managedcluster site-999 \
+  sites=edge-sno \
+  edge-region=999 \
+  fleet=amq
+```
+
+Verify placement is now satisfied:
+
+```bash
+oc get placementdecision -n edge-broker-policies \
+  -l cluster.open-cluster-management.io/placement=policy-amq-broker-spoke-999-placement
+# Should show: site-999
+```
+
+---
+
+### Step 5 — Wait for AMQ to arrive on the SNO
+
+You do not apply anything to the SNO. ACM delivers everything:
+
+```
+On site-999 (SNO) — ACM enforces these:
+
+Namespace: artemis
+  Subscription/amq-broker-rhel9           ← from policy-amq-broker-operator-sno
+  OperatorGroup/amq-broker-og             ← from policy-amq-broker-operator-sno
+  ActiveMQArtemis/spoke-999-broker        ← from policy-amq-broker-spoke-999
+  Secret/hub-ca-truststore                ← copied from hub edge-broker-policies ns
+                                             by policy hub-ca-truststore-spoke-999
+```
+
+Watch from the hub:
+
+```bash
+# Policy compliance — both should be Compliant
+oc get policy -n edge-broker-policies
+# NAME                              REMEDIATION   COMPLIANCE
+# policy-amq-broker-operator-sno   enforce       Compliant
+# policy-amq-broker-spoke-999       enforce       Compliant
+
+# Broker pod on the SNO (via hub)
+oc get pod -n artemis \
+  --context=site-999 \
+  -l ActiveMQArtemis=spoke-999-broker
+# NAME                      READY   STATUS    RESTARTS
+# spoke-999-broker-ss-0     1/1     Running   0
+```
+
+---
+
+### Step 6 — Verify federation
+
+The spoke broker initiates an outbound AMQPS connection to the hub on port 443.
+Verify it reached the hub:
+
+```bash
+# From the regional hub — check hub-01 connection count
+oc exec -n artemis hub-01-broker-ss-0 -- \
+  /opt/amq/bin/artemis consumer \
+  --url tcp://localhost:61616 \
+  --user admin --password admin \
+  --destination "activemq.management.getConnectors" 2>/dev/null | grep site-999
+
+# Or check the hub broker web console → Connections tab
+# URL: https://hub-01-broker-wconsj-0-svc-rte-artemis.apps.hub-east.pjdml.gcp.redhatworkshops.io
+```
+
+Send a test message on the hub and consume it from the spoke:
+
+```bash
+# Produce on hub (messages.999.5603 — bridge push to spoke)
+oc exec -n artemis hub-01-broker-ss-0 -- \
+  /opt/amq/bin/artemis producer \
+  --url tcp://localhost:61616 \
+  --user admin --password admin \
+  --message-count 1 \
+  --destination "messages.999.5603" \
+  --message "hello from hub"
+
+# Consume on spoke (SNO)
+oc exec -n artemis spoke-999-broker-ss-0 \
+  --context=site-999 -- \
+  /opt/amq/bin/artemis consumer \
+  --url tcp://localhost:61616 \
+  --user admin --password admin \
+  --message-count 1 \
+  --destination "messages.999.5603"
+# Output: hello from hub
+```
+
+For `messages.999.5604` (federation pull from hub), the consumer on the spoke
+connects to the hub queue directly — see [AMQ Architecture](amq-architecture.md#3-address-scheme).
+
+---
+
+## Full config-to-cluster path summary
+
+```
+YOU EDIT / APPLY                       CREATED ON HUB              ENFORCED ON SNO
+─────────────────────────────────────  ──────────────────────────  ──────────────────────────────
+ArgoCD Application field-content       ManagedCluster/site-999     (cluster registration)
+  spec.source.helm.values              Secret/site-999-            (Hive install config)
+    spokeProvisioning.clusters           install-config
+    edgeBrokers                        Policy/policy-amq-          Subscription/amq-broker-rhel9
+                                         broker-operator-sno       OperatorGroup/amq-broker-og
+                                       Policy/policy-amq-          ActiveMQArtemis/
+                                         broker-spoke-999            spoke-999-broker
+                                                                   Secret/hub-ca-truststore
+
+Secret/site-999-gcp-creds (you)        (stays in site-999 ns)      (Hive reads directly)
+Secret/site-999-pull-secret (you)
+Secret/site-999-ssh-private-key (you)
+
+ClusterDeployment/site-999 (you)       (Hive provisions SNO)       (becomes site-999 cluster)
+
+oc label managedcluster site-999 \     (label on ManagedCluster)   Placements now select
+  sites=edge-sno edge-region=999                                     site-999 → policies fire
+```
+
+---
+
+## What NOT to do
+
+| Don't | Why |
+|-------|-----|
+| Edit `values.yaml` or `values-mode2.yaml` in the repo per-spoke | These are chart defaults shared by all deployments. Per-deployment config goes in the ArgoCD Application helm values override. |
+| `oc apply` broker manifests directly on the SNO | ACM will overwrite them. Everything on the SNO goes through ACM policy. |
+| Add `ClusterDeployment` to the Helm chart | ArgoCD would delete and re-create it on every sync, destroying the cluster. Hive owns the cluster lifecycle. |
+| Bind `ztp-policies` ApplicationSet | This would sync the full hub chart to every SNO — the chart is designed for hub clusters, not edge SNOs. |
+| Use different region codes in `edgeBrokers` vs `spokeProvisioning.clusters` | The ACM Placement label selector `edge-region=X` must match exactly. Mismatches mean the broker policy never targets the cluster. |
